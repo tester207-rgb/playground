@@ -8,7 +8,15 @@ import { formatPrice } from "~/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { CourseStatusBadge } from "~/components/course-status-badge";
-import { AlertTriangle, BarChart3, DollarSign, Plus, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  DollarSign,
+  Plus,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 
 export function meta() {
   return [
@@ -75,7 +83,7 @@ export default function InstructorAnalytics({
         </div>
       ) : (
         <>
-          <div className="mb-8 grid gap-6 sm:grid-cols-2">
+          <div className="mb-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             <SummaryCard
               label="Total Students"
               value={summary.studentCount.toLocaleString("en-US")}
@@ -85,6 +93,16 @@ export default function InstructorAnalytics({
               label="Total Revenue"
               value={formatPrice(summary.revenueCents)}
               icon={<DollarSign className="size-4 text-muted-foreground" />}
+            />
+            <SummaryCard
+              label="Completion Rate"
+              value={formatPercent(summary.completionRate)}
+              icon={<CheckCircle2 className="size-4 text-muted-foreground" />}
+            />
+            <SummaryCard
+              label="Average Progress"
+              value={formatPercent(summary.averageProgress)}
+              icon={<TrendingUp className="size-4 text-muted-foreground" />}
             />
           </div>
 
@@ -102,6 +120,12 @@ export default function InstructorAnalytics({
                       </th>
                       <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Revenue
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Completion
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Avg. Progress
                       </th>
                     </tr>
                   </thead>
@@ -128,6 +152,12 @@ export default function InstructorAnalytics({
                         <td className="px-4 py-3 text-right text-sm">
                           {formatPrice(course.revenueCents)}
                         </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(course.completionRate)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(course.averageProgress)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -139,6 +169,11 @@ export default function InstructorAnalytics({
       )}
     </div>
   );
+}
+
+// null means the metric can't be computed; show "—" rather than a fake 0%.
+function formatPercent(ratio: number | null): string {
+  return ratio === null ? "—" : `${Math.round(ratio * 100)}%`;
 }
 
 function SummaryCard({

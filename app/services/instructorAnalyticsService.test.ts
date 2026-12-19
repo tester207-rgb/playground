@@ -61,6 +61,29 @@ function purchase(userId: number, courseId: number, amountPaid: number) {
     .get();
 }
 
+function addLessons(courseId: number, count: number) {
+  const mod = testDb
+    .insert(schema.modules)
+    .values({ courseId, title: "Module", position: 1 })
+    .returning()
+    .get();
+  return Array.from({ length: count }, (_, i) =>
+    testDb
+      .insert(schema.lessons)
+      .values({ moduleId: mod.id, title: `Lesson ${i + 1}`, position: i + 1 })
+      .returning()
+      .get()
+  );
+}
+
+function recordProgress(
+  userId: number,
+  lessonId: number,
+  status: schema.LessonProgressStatus = schema.LessonProgressStatus.Completed
+) {
+  testDb.insert(schema.lessonProgress).values({ userId, lessonId, status }).run();
+}
+
 describe("getInstructorDashboard", () => {
   beforeEach(() => {
     testDb = createTestDb();
@@ -133,6 +156,95 @@ describe("getInstructorDashboard", () => {
     expect(dashboard.summary.revenueCents).toBe(17450);
   });
 
+  it("counts only students who completed every lesson as completed", () => {
+    const lessons = addLessons(base.course.id, 2);
+    const finisher = addStudent();
+    const partial = addStudent();
+    const inProgress = addStudent();
+    for (const s of [finisher, partial, inProgress]) enroll(s.id, base.course.id);
+
+    recordProgress(finisher.id, lessons[0].id);
+    recordProgress(finisher.id, lessons[1].id);
+    recordProgress(partial.id, lessons[0].id);
+    recordProgress(inProgress.id, lessons[0].id);
+    recordProgress(
+      inProgress.id,
+      lessons[1].id,
+      schema.LessonProgressStatus.InProgress
+    );
+
+    const dashboard = getInstructorDashboard(base.instructor.id);
+
+    expect(dashboard.courses[0].completionRate).toBeCloseTo(1 / 3);
+    expect(dashboard.summary.completionRate).toBeCloseTo(1 / 3);
+  });
+
+  it("counts partly finished students toward average progress but not completion", () => {
+    const lessons = addLessons(base.course.id, 4);
+    const finisher = addStudent();
+    const halfway = addStudent();
+    const notStarted = addStudent();
+    for (const s of [finisher, halfway, notStarted]) enroll(s.id, base.course.id);
+
+    for (const lesson of lessons) recordProgress(finisher.id, lesson.id);
+    recordProgress(halfway.id, lessons[0].id);
+    recordProgress(halfway.id, lessons[1].id);
+
+    const dashboard = getInstructorDashboard(base.instructor.id);
+
+    // (1 + 0.5 + 0) / 3
+    expect(dashboard.courses[0].averageProgress).toBeCloseTo(0.5);
+    expect(dashboard.courses[0].completionRate).toBeCloseTo(1 / 3);
+    expect(dashboard.summary.averageProgress).toBeCloseTo(0.5);
+  });
+
+  it("returns null completion and progress for zero-lesson and zero-enrollment courses and leaves them out of the summary", () => {
+    const noLessons = addCourse(base.instructor.id, "No Lessons");
+    const noEnrollments = addCourse(base.instructor.id, "No Enrollments");
+    addLessons(noEnrollments.id, 3);
+    const lessons = addLessons(base.course.id, 2);
+
+    const student = addStudent();
+    enroll(student.id, noLessons.id);
+    enroll(student.id, base.course.id);
+    recordProgress(student.id, lessons[0].id);
+    recordProgress(student.id, lessons[1].id);
+
+    const dashboard = getInstructorDashboard(base.instructor.id);
+    const byTitle = new Map(dashboard.courses.map((c) => [c.title, c]));
+
+    for (const title of ["No Lessons", "No Enrollments"]) {
+      expect(byTitle.get(title)).toMatchObject({
+        completionRate: null,
+        averageProgress: null,
+      });
+    }
+    expect(dashboard.summary.completionRate).toBe(1);
+    expect(dashboard.summary.averageProgress).toBe(1);
+  });
+
+  it("pools summary completion across all enrollments rather than averaging course rates", () => {
+    const small = addCourse(base.instructor.id, "Small Course");
+    const [smallLesson] = addLessons(small.id, 1);
+    const [bigLesson] = addLessons(base.course.id, 1);
+
+    // Small course: 1 of 1 completes (100%).
+    const solo = addStudent();
+    enroll(solo.id, small.id);
+    recordProgress(solo.id, smallLesson.id);
+
+    // Big course: 1 of 4 completes (25%).
+    const bigStudents = [addStudent(), addStudent(), addStudent(), addStudent()];
+    for (const s of bigStudents) enroll(s.id, base.course.id);
+    recordProgress(bigStudents[0].id, bigLesson.id);
+
+    const dashboard = getInstructorDashboard(base.instructor.id);
+
+    // Pooled: 2 of 5 = 40%, not (100% + 25%) / 2 = 62.5%.
+    expect(dashboard.summary.completionRate).toBeCloseTo(0.4);
+    expect(dashboard.summary.averageProgress).toBeCloseTo(0.4);
+  });
+
   it("never includes other instructors' courses or their figures", () => {
     const otherInstructor = testDb
       .insert(schema.users)
@@ -151,7 +263,12 @@ describe("getInstructorDashboard", () => {
     const dashboard = getInstructorDashboard(base.instructor.id);
 
     expect(dashboard.courses.map((c) => c.courseId)).toEqual([base.course.id]);
-    expect(dashboard.summary).toEqual({ studentCount: 0, revenueCents: 0 });
+    expect(dashboard.summary).toEqual({
+      studentCount: 0,
+      revenueCents: 0,
+      completionRate: null,
+      averageProgress: null,
+    });
   });
 
   it("sorts courses by revenue, highest first, including draft and archived courses", () => {
@@ -191,7 +308,12 @@ describe("getInstructorDashboard", () => {
     const dashboard = getInstructorDashboard(newInstructor.id);
 
     expect(dashboard).toEqual({
-      summary: { studentCount: 0, revenueCents: 0 },
+      summary: {
+        studentCount: 0,
+        revenueCents: 0,
+        completionRate: null,
+        averageProgress: null,
+      },
       courses: [],
     });
   });
