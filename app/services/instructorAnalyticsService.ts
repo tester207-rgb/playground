@@ -17,10 +17,8 @@ import {
 // Read-only, all-time metrics across the courses an instructor owns.
 // Uses positional parameters (project convention).
 
-export type CourseAnalytics = {
-  courseId: number;
-  title: string;
-  status: CourseStatus;
+// Ratios are null when the metric can't be computed (no data to divide by).
+export type AnalyticsMetrics = {
   studentCount: number;
   revenueCents: number;
   completionRate: number | null;
@@ -29,17 +27,21 @@ export type CourseAnalytics = {
   quizPassRate: number | null;
 };
 
+export type CourseAnalytics = AnalyticsMetrics & {
+  courseId: number;
+  title: string;
+  status: CourseStatus;
+};
+
 export type InstructorDashboard = {
-  summary: {
-    studentCount: number;
-    revenueCents: number;
-    completionRate: number | null;
-    averageProgress: number | null;
-    averageQuizScore: number | null;
-    quizPassRate: number | null;
-  };
+  summary: AnalyticsMetrics;
   courses: CourseAnalytics[];
 };
+
+// Turns a per-course grouped query into a courseId → value lookup.
+function byCourse<T>(rows: { courseId: number; value: T }[]): Map<number, T> {
+  return new Map(rows.map((row) => [row.courseId, row.value]));
+}
 
 export function getInstructorDashboard(
   instructorId: number
@@ -54,32 +56,30 @@ export function getInstructorDashboard(
     .where(eq(courses.instructorId, instructorId))
     .all();
 
-  const studentCounts = new Map(
+  const studentCounts = byCourse(
     db
       .select({
         courseId: enrollments.courseId,
-        count: sql<number>`count(*)`,
+        value: sql<number>`count(*)`,
       })
       .from(enrollments)
       .innerJoin(courses, eq(enrollments.courseId, courses.id))
       .where(eq(courses.instructorId, instructorId))
       .groupBy(enrollments.courseId)
       .all()
-      .map((row) => [row.courseId, row.count])
   );
 
-  const revenue = new Map(
+  const revenue = byCourse(
     db
       .select({
         courseId: purchases.courseId,
-        total: sql<number>`sum(${purchases.amountPaid})`,
+        value: sql<number>`sum(${purchases.amountPaid})`,
       })
       .from(purchases)
       .innerJoin(courses, eq(purchases.courseId, courses.id))
       .where(eq(courses.instructorId, instructorId))
       .groupBy(purchases.courseId)
       .all()
-      .map((row) => [row.courseId, row.total])
   );
 
   const progress = getCompletionProgress(instructorId);
@@ -127,11 +127,11 @@ type CompletionTally = {
 function getCompletionProgress(
   instructorId: number
 ): Map<number, CompletionTally> {
-  const lessonCounts = new Map(
+  const lessonCounts = byCourse(
     db
       .select({
         courseId: modules.courseId,
-        count: sql<number>`count(${lessons.id})`,
+        value: sql<number>`count(${lessons.id})`,
       })
       .from(lessons)
       .innerJoin(modules, eq(lessons.moduleId, modules.id))
@@ -139,7 +139,6 @@ function getCompletionProgress(
       .where(eq(courses.instructorId, instructorId))
       .groupBy(modules.courseId)
       .all()
-      .map((row) => [row.courseId, row.count])
   );
 
   const perEnrollment = db
@@ -228,31 +227,42 @@ function getQuizStats(instructorId: number): QuizStats[] {
     .where(eq(courses.instructorId, instructorId))
     .all();
 
-  const bestByQuiz = new Map<
+  type BestAttempt = { score: number; passed: boolean };
+  const quizzesById = new Map<
     number,
-    { courseId: number; best: Map<number, { score: number; passed: boolean }> }
+    { courseId: number; bestAttemptByUser: Map<number, BestAttempt> }
   >();
-  for (const a of attempts) {
-    let quiz = bestByQuiz.get(a.quizId);
+  for (const attempt of attempts) {
+    let quiz = quizzesById.get(attempt.quizId);
     if (!quiz) {
-      quiz = { courseId: a.courseId, best: new Map() };
-      bestByQuiz.set(a.quizId, quiz);
+      quiz = { courseId: attempt.courseId, bestAttemptByUser: new Map() };
+      quizzesById.set(attempt.quizId, quiz);
     }
-    const current = quiz.best.get(a.userId);
-    if (!current || a.score > current.score) {
-      quiz.best.set(a.userId, { score: a.score, passed: a.passed });
+    const currentBest = quiz.bestAttemptByUser.get(attempt.userId);
+    if (!currentBest || attempt.score > currentBest.score) {
+      quiz.bestAttemptByUser.set(attempt.userId, {
+        score: attempt.score,
+        passed: attempt.passed,
+      });
     }
   }
 
-  return [...bestByQuiz.entries()].map(([quizId, { courseId, best }]) => {
-    const bests = [...best.values()];
-    return {
-      quizId,
-      courseId,
-      averageScore: bests.reduce((sum, b) => sum + b.score, 0) / bests.length,
-      passRate: bests.filter((b) => b.passed).length / bests.length,
-    };
-  });
+  return [...quizzesById.entries()].map(
+    ([quizId, { courseId, bestAttemptByUser }]) => {
+      const bestAttempts = [...bestAttemptByUser.values()];
+      const studentCount = bestAttempts.length;
+      return {
+        quizId,
+        courseId,
+        averageScore:
+          bestAttempts.reduce((sum, attempt) => sum + attempt.score, 0) /
+          studentCount,
+        passRate:
+          bestAttempts.filter((attempt) => attempt.passed).length /
+          studentCount,
+      };
+    }
+  );
 }
 
 function mean(values: number[]): number | null {

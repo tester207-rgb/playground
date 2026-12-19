@@ -1,9 +1,10 @@
-import { Link, data, isRouteErrorResponse } from "react-router";
+import { Link, isRouteErrorResponse } from "react-router";
 import type { Route } from "./+types/instructor.analytics";
-import { getCurrentUserId } from "~/lib/session";
-import { getUserById } from "~/services/userService";
-import { getInstructorDashboard } from "~/services/instructorAnalyticsService";
-import { UserRole } from "~/db/schema";
+import { requireInstructor } from "~/lib/access.server";
+import {
+  getInstructorDashboard,
+  type CourseAnalytics,
+} from "~/services/instructorAnalyticsService";
 import { formatPrice } from "~/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
@@ -27,23 +28,12 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const currentUserId = await getCurrentUserId(request);
+  const { userId } = await requireInstructor(
+    request,
+    "Select a user from the DevUI panel to view your analytics."
+  );
 
-  if (!currentUserId) {
-    throw data("Select a user from the DevUI panel to view your analytics.", {
-      status: 401,
-    });
-  }
-
-  const user = getUserById(currentUserId);
-
-  if (!user || user.role !== UserRole.Instructor) {
-    throw data("Only instructors can access this page.", {
-      status: 403,
-    });
-  }
-
-  return getInstructorDashboard(currentUserId);
+  return getInstructorDashboard(userId);
 }
 
 export default function InstructorAnalytics({
@@ -123,64 +113,45 @@ export default function InstructorAnalytics({
                 <table className="w-full">
                   <thead>
                     <tr className="border-b border-border bg-muted/50">
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Course
-                      </th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Students
-                      </th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Revenue
-                      </th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Completion
-                      </th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Avg. Progress
-                      </th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Avg Quiz Score
-                      </th>
-                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                        Quiz Pass Rate
-                      </th>
+                      <th className={`${HEADER_CLASS} text-left`}>Course</th>
+                      {METRIC_COLUMNS.map((column) => (
+                        <th
+                          key={column.label}
+                          className={`${HEADER_CLASS} text-right`}
+                        >
+                          {column.label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {courses.map((course) => (
+                      // The title link is stretched over the whole row so any
+                      // cell is clickable while keyboard and screen-reader
+                      // users still get one named link per row.
                       <tr
                         key={course.courseId}
-                        className="border-b border-border last:border-0 hover:bg-muted/30"
+                        className="relative border-b border-border last:border-0 hover:bg-muted/30 focus-within:bg-muted/30"
                       >
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <Link
                               to={`/instructor/${course.courseId}/students`}
-                              className="text-sm font-medium hover:text-primary"
+                              className="text-sm font-medium hover:text-primary focus-visible:outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
                             >
                               {course.title}
                             </Link>
                             <CourseStatusBadge status={course.status} />
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-right text-sm">
-                          {course.studentCount.toLocaleString("en-US")}
-                        </td>
-                        <td className="px-4 py-3 text-right text-sm">
-                          {formatPrice(course.revenueCents)}
-                        </td>
-                        <td className="px-4 py-3 text-right text-sm">
-                          {formatPercent(course.completionRate)}
-                        </td>
-                        <td className="px-4 py-3 text-right text-sm">
-                          {formatPercent(course.averageProgress)}
-                        </td>
-                        <td className="px-4 py-3 text-right text-sm">
-                          {formatPercent(course.averageQuizScore)}
-                        </td>
-                        <td className="px-4 py-3 text-right text-sm">
-                          {formatPercent(course.quizPassRate)}
-                        </td>
+                        {METRIC_COLUMNS.map((column) => (
+                          <td
+                            key={column.label}
+                            className="px-4 py-3 text-right text-sm"
+                          >
+                            {column.render(course)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
@@ -193,6 +164,36 @@ export default function InstructorAnalytics({
     </div>
   );
 }
+
+const HEADER_CLASS =
+  "px-4 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground";
+
+const METRIC_COLUMNS: {
+  label: string;
+  render: (course: CourseAnalytics) => string;
+}[] = [
+  {
+    label: "Students",
+    render: (course) => course.studentCount.toLocaleString("en-US"),
+  },
+  { label: "Revenue", render: (course) => formatPrice(course.revenueCents) },
+  {
+    label: "Completion",
+    render: (course) => formatPercent(course.completionRate),
+  },
+  {
+    label: "Avg. Progress",
+    render: (course) => formatPercent(course.averageProgress),
+  },
+  {
+    label: "Avg Quiz Score",
+    render: (course) => formatPercent(course.averageQuizScore),
+  },
+  {
+    label: "Quiz Pass Rate",
+    render: (course) => formatPercent(course.quizPassRate),
+  },
+];
 
 // null means the metric can't be computed; show "—" rather than a fake 0%.
 function formatPercent(ratio: number | null): string {

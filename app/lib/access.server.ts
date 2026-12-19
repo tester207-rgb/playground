@@ -166,3 +166,24 @@ export async function requireInstructorOrAdmin(request: Request) {
 
   return { userId, user, isAdmin: user.role === UserRole.Admin };
 }
+
+/**
+ * Throws 401 when signed out, 403 unless the user is an instructor (admins
+ * are rejected). For instructor-only pages spanning all their courses.
+ */
+export async function requireInstructor(
+  request: Request,
+  signedOutMessage = "Select a user from the DevUI panel."
+) {
+  const userId = await getCurrentUserId(request);
+  if (!userId) {
+    throw data(signedOutMessage, { status: 401 });
+  }
+
+  const user = getUserById(userId);
+  if (!user || user.role !== UserRole.Instructor) {
+    throw data("Only instructors can access this page.", { status: 403 });
+  }
+
+  return { userId, user };
+}
