@@ -8,7 +8,15 @@ import { formatPrice } from "~/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { CourseStatusBadge } from "~/components/course-status-badge";
-import { AlertTriangle, BarChart3, DollarSign, Plus, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  ClipboardCheck,
+  DollarSign,
+  Plus,
+  Users,
+} from "lucide-react";
 
 export function meta() {
   return [
@@ -86,6 +94,16 @@ export default function InstructorAnalytics({
               value={formatPrice(summary.revenueCents)}
               icon={<DollarSign className="size-4 text-muted-foreground" />}
             />
+            <SummaryCard
+              label="Avg Quiz Score"
+              value={formatPercent(summary.averageQuizScore)}
+              icon={<ClipboardCheck className="size-4 text-muted-foreground" />}
+            />
+            <SummaryCard
+              label="Quiz Pass Rate"
+              value={formatPercent(summary.quizPassRate)}
+              icon={<CheckCircle2 className="size-4 text-muted-foreground" />}
+            />
           </div>
 
           <Card>
@@ -102,6 +120,12 @@ export default function InstructorAnalytics({
                       </th>
                       <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Revenue
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Avg Quiz Score
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Quiz Pass Rate
                       </th>
                     </tr>
                   </thead>
@@ -128,6 +152,12 @@ export default function InstructorAnalytics({
                         <td className="px-4 py-3 text-right text-sm">
                           {formatPrice(course.revenueCents)}
                         </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(course.averageQuizScore)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(course.quizPassRate)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -139,6 +169,10 @@ export default function InstructorAnalytics({
       )}
     </div>
   );
+}
+
+function formatPercent(value: number | null) {
+  return value === null ? "—" : `${Math.round(value * 100)}%`;
 }
 
 function SummaryCard({
