@@ -15,6 +15,7 @@ import {
   ClipboardCheck,
   DollarSign,
   Plus,
+  TrendingUp,
   Users,
 } from "lucide-react";
 
@@ -83,7 +84,7 @@ export default function InstructorAnalytics({
         </div>
       ) : (
         <>
-          <div className="mb-8 grid gap-6 sm:grid-cols-2">
+          <div className="mb-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             <SummaryCard
               label="Total Students"
               value={summary.studentCount.toLocaleString("en-US")}
@@ -93,6 +94,16 @@ export default function InstructorAnalytics({
               label="Total Revenue"
               value={formatPrice(summary.revenueCents)}
               icon={<DollarSign className="size-4 text-muted-foreground" />}
+            />
+            <SummaryCard
+              label="Completion Rate"
+              value={formatPercent(summary.completionRate)}
+              icon={<CheckCircle2 className="size-4 text-muted-foreground" />}
+            />
+            <SummaryCard
+              label="Average Progress"
+              value={formatPercent(summary.averageProgress)}
+              icon={<TrendingUp className="size-4 text-muted-foreground" />}
             />
             <SummaryCard
               label="Avg Quiz Score"
@@ -120,6 +131,12 @@ export default function InstructorAnalytics({
                       </th>
                       <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Revenue
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Completion
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                        Avg. Progress
                       </th>
                       <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Avg Quiz Score
@@ -153,6 +170,12 @@ export default function InstructorAnalytics({
                           {formatPrice(course.revenueCents)}
                         </td>
                         <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(course.completionRate)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
+                          {formatPercent(course.averageProgress)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm">
                           {formatPercent(course.averageQuizScore)}
                         </td>
                         <td className="px-4 py-3 text-right text-sm">
@@ -171,8 +194,9 @@ export default function InstructorAnalytics({
   );
 }
 
-function formatPercent(value: number | null) {
-  return value === null ? "—" : `${Math.round(value * 100)}%`;
+// null means the metric can't be computed; show "—" rather than a fake 0%.
+function formatPercent(ratio: number | null): string {
+  return ratio === null ? "—" : `${Math.round(ratio * 100)}%`;
 }
 
 function SummaryCard({
